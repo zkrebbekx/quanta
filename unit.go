@@ -52,11 +52,6 @@ type Unit struct {
 // the unit of a bare number.
 var One = Unit{}
 
-var (
-	ratZero = new(big.Rat)
-	ratOne  = big.NewRat(1, 1)
-)
-
 // Name returns the unit's full name, such as "metre". Compound and prefixed
 // units synthesise a name where they can and return the empty string
 // otherwise.
@@ -86,31 +81,18 @@ func (u Unit) Factor() *big.Rat { return new(big.Rat).Set(u.fac()) }
 // Offset returns a copy of the exact rational offset to the coherent SI unit,
 // which is zero for every linear unit. The returned value is a fresh [big.Rat]
 // the caller may modify freely.
-func (u Unit) Offset() *big.Rat { return new(big.Rat).Set(u.off()) }
-
-// fac returns the internal factor, treating nil as exactly 1. The result must
-// not be mutated.
-func (u Unit) fac() *big.Rat {
-	if u.factor == nil {
-		return ratOne
-	}
-	return u.factor
-}
-
-// off returns the internal offset, treating nil as exactly 0. The result must
-// not be mutated.
-func (u Unit) off() *big.Rat {
+func (u Unit) Offset() *big.Rat {
 	if u.offset == nil {
-		return ratZero
+		return new(big.Rat)
 	}
-	return u.offset
+	return new(big.Rat).Set(u.offset)
 }
 
 // Equal reports whether two units are interchangeable: same dimension, same
 // exact factor, same exact offset and same symbol.
 func (u Unit) Equal(o Unit) bool {
 	return u.symbol == o.symbol && u.dim == o.dim &&
-		u.fac().Cmp(o.fac()) == 0 && u.off().Cmp(o.off()) == 0
+		sameRat(u.factor, o.factor, 1) && sameRat(u.offset, o.offset, 0)
 }
 
 // String returns the unit's symbol, so a Unit may be printed directly.
@@ -131,6 +113,44 @@ func (u Unit) Delta() Unit {
 	d.terms = nil
 	d.prefixable = false
 	return d
+}
+
+// fac returns the internal factor, treating nil as exactly 1. The result must
+// not be mutated.
+func (u Unit) fac() *big.Rat {
+	if u.factor == nil {
+		return big.NewRat(1, 1)
+	}
+	return u.factor
+}
+
+// sameRat reports whether a and b are equal, reading nil as the integer def.
+// It allocates nothing, so Equal stays cheap on the conversion path.
+func sameRat(a, b *big.Rat, def int64) bool {
+	switch {
+	case a != nil && b != nil:
+		return a.Cmp(b) == 0
+	case a == nil && b == nil:
+		return true
+	case a == nil:
+		return isInt(b, def)
+	default:
+		return isInt(a, def)
+	}
+}
+
+// isInt reports whether r is exactly the integer n.
+func isInt(r *big.Rat, n int64) bool {
+	return r.IsInt() && r.Num().IsInt64() && r.Num().Int64() == n
+}
+
+// offsetFloat returns the offset r as a float64, reading nil as zero.
+func offsetFloat(r *big.Rat) float64 {
+	if r == nil {
+		return 0
+	}
+	f, _ := r.Float64()
+	return f
 }
 
 // termList returns the unit's factorisation, synthesising the single-term list
@@ -321,7 +341,7 @@ func powUnit(u Unit, n int) (Unit, error) {
 // zero is an invalid unit rather than an infinity.
 func ratPow(r *big.Rat, n int) (*big.Rat, error) {
 	if n == 0 {
-		return new(big.Rat).Set(ratOne), nil
+		return big.NewRat(1, 1), nil
 	}
 	inv := n < 0
 	if inv {

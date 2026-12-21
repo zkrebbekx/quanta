@@ -56,127 +56,172 @@ func isIdentRune(r rune) bool {
 }
 
 // superscriptValue decodes a Unicode superscript digit or sign.
-func superscriptValue(r rune) (digit int, sign int, ok bool) {
+func superscriptValue(r rune) (digit, sign int, ok bool) {
 	switch r {
 	case '⁻':
 		return 0, -1, true
 	case '⁺':
 		return 0, 1, true
-	case '⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹':
-	default:
-		return 0, 0, false
-	}
-	for i, d := range superscriptDigits {
-		if string(r) == d {
-			return i, 0, true
-		}
+	case '⁰':
+		return 0, 0, true
+	case '¹':
+		return 1, 0, true
+	case '²':
+		return 2, 0, true
+	case '³':
+		return 3, 0, true
+	case '⁴':
+		return 4, 0, true
+	case '⁵':
+		return 5, 0, true
+	case '⁶':
+		return 6, 0, true
+	case '⁷':
+		return 7, 0, true
+	case '⁸':
+		return 8, 0, true
+	case '⁹':
+		return 9, 0, true
 	}
 	return 0, 0, false
 }
 
+// punctKind returns the token kind of a one-rune operator or parenthesis.
+func punctKind(r rune) (tokKind, bool) {
+	switch r {
+	case '(':
+		return tkLParen, true
+	case ')':
+		return tkRParen, true
+	case '/', '÷':
+		return tkDiv, true
+	case '·', '⋅', '×', '.':
+		return tkMul, true
+	case '^':
+		return tkPow, true
+	case '-', '−':
+		return tkMinus, true
+	case '+':
+		return tkPlus, true
+	}
+	return tkEOF, false
+}
+
+// lexer splits a unit expression into tokens.
+type lexer struct {
+	s    string
+	i    int
+	toks []token
+}
+
 // lex splits a unit expression into tokens, recording each token's byte offset.
 func lex(s string) ([]token, error) {
-	var toks []token
-	i := 0
-	for i < len(s) {
-		r, w := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case r == utf8.RuneError && w <= 1:
-			return nil, parseErr(s, i, ErrSyntax, "invalid UTF-8")
-
-		case unicode.IsSpace(r):
-			i += w
-
-		case r == '(':
-			toks = append(toks, token{kind: tkLParen, pos: i})
-			i += w
-		case r == ')':
-			toks = append(toks, token{kind: tkRParen, pos: i})
-			i += w
-		case r == '/' || r == '÷':
-			toks = append(toks, token{kind: tkDiv, pos: i})
-			i += w
-		case r == '·' || r == '⋅' || r == '×' || r == '.':
-			toks = append(toks, token{kind: tkMul, pos: i})
-			i += w
-		case r == '*':
-			start := i
-			i += w
-			if i < len(s) && s[i] == '*' { // "**" is exponentiation
-				i++
-				toks = append(toks, token{kind: tkPow, pos: start})
-			} else {
-				toks = append(toks, token{kind: tkMul, pos: start})
-			}
-		case r == '^':
-			toks = append(toks, token{kind: tkPow, pos: i})
-			i += w
-		case r == '-' || r == '−':
-			toks = append(toks, token{kind: tkMinus, pos: i})
-			i += w
-		case r == '+':
-			toks = append(toks, token{kind: tkPlus, pos: i})
-			i += w
-
-		case r >= '0' && r <= '9':
-			start := i
-			for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-				i++
-			}
-			n, err := strconv.Atoi(s[start:i])
-			if err != nil || n > maxExponent {
-				return nil, parseErr(s, start, ErrExponentRange,
-					"integer %q out of range", s[start:i])
-			}
-			toks = append(toks, token{kind: tkInt, num: n, text: s[start:i], pos: start})
-
-		default:
-			if d, sign, ok := superscriptValue(r); ok {
-				start := i
-				value, mul, seen := d, 1, sign == 0
-				if sign != 0 {
-					mul = sign
-					value = 0
-				}
-				i += w
-				for i < len(s) {
-					r2, w2 := utf8.DecodeRuneInString(s[i:])
-					d2, s2, ok2 := superscriptValue(r2)
-					if !ok2 || s2 != 0 {
-						break
-					}
-					value = value*10 + d2
-					seen = true
-					i += w2
-				}
-				if !seen {
-					return nil, parseErr(s, start, ErrSyntax,
-						"superscript sign with no digits")
-				}
-				if value > maxExponent {
-					return nil, parseErr(s, start, ErrExponentRange,
-						"exponent %d out of range", value)
-				}
-				toks = append(toks, token{kind: tkSup, num: value * mul, pos: start})
-				continue
-			}
-			if isIdentRune(r) {
-				start := i
-				for i < len(s) {
-					r2, w2 := utf8.DecodeRuneInString(s[i:])
-					if !isIdentRune(r2) {
-						break
-					}
-					i += w2
-				}
-				toks = append(toks, token{kind: tkIdent, text: s[start:i], pos: start})
-				continue
-			}
-			return nil, parseErr(s, i, ErrSyntax, "unexpected character %q", string(r))
+	// Most unit expressions are a few tokens long.
+	lx := &lexer{s: s, toks: make([]token, 0, 8)}
+	for lx.i < len(s) {
+		if err := lx.step(); err != nil {
+			return nil, err
 		}
 	}
-	toks = append(toks, token{kind: tkEOF, pos: len(s)})
-	return toks, nil
+	lx.toks = append(lx.toks, token{kind: tkEOF, pos: len(s)})
+	return lx.toks, nil
+}
+
+// step reads the token (or the white space) that starts at lx.i.
+func (lx *lexer) step() error {
+	r, w := utf8.DecodeRuneInString(lx.s[lx.i:])
+	switch {
+	case r == utf8.RuneError && w <= 1:
+		return parseErr(lx.s, lx.i, ErrSyntax, "invalid UTF-8")
+	case unicode.IsSpace(r):
+		lx.i += w
+		return nil
+	case r == '*':
+		lx.star()
+		return nil
+	case r >= '0' && r <= '9':
+		return lx.integer()
+	}
+	if kind, ok := punctKind(r); ok {
+		lx.toks = append(lx.toks, token{kind: kind, pos: lx.i})
+		lx.i += w
+		return nil
+	}
+	if d, sign, ok := superscriptValue(r); ok {
+		return lx.superscript(d, sign, w)
+	}
+	if isIdentRune(r) {
+		lx.ident()
+		return nil
+	}
+	return parseErr(lx.s, lx.i, ErrSyntax, "unexpected character %q", string(r))
+}
+
+// star reads "*" (multiplication) or "**" (exponentiation).
+func (lx *lexer) star() {
+	start := lx.i
+	lx.i++
+	if lx.i < len(lx.s) && lx.s[lx.i] == '*' {
+		lx.i++
+		lx.toks = append(lx.toks, token{kind: tkPow, pos: start})
+		return
+	}
+	lx.toks = append(lx.toks, token{kind: tkMul, pos: start})
+}
+
+// integer reads a run of ASCII digits.
+func (lx *lexer) integer() error {
+	start := lx.i
+	lx.i += digitRun(lx.s, lx.i)
+	n, err := strconv.Atoi(lx.s[start:lx.i])
+	if err != nil || n > maxExponent {
+		return parseErr(lx.s, start, ErrExponentRange, "integer %q out of range", lx.s[start:lx.i])
+	}
+	lx.toks = append(lx.toks, token{kind: tkInt, num: n, text: lx.s[start:lx.i], pos: start})
+	return nil
+}
+
+// superscript reads a run of superscript digits, with an optional leading
+// superscript sign. d and sign are the decoded first rune, w its width.
+func (lx *lexer) superscript(d, sign, w int) error {
+	start := lx.i
+	value, mul, seen := d, 1, sign == 0
+	if sign != 0 {
+		mul = sign
+		value = 0
+	}
+	lx.i += w
+	for lx.i < len(lx.s) {
+		r, w2 := utf8.DecodeRuneInString(lx.s[lx.i:])
+		d2, s2, ok := superscriptValue(r)
+		if !ok || s2 != 0 {
+			break
+		}
+		value = value*10 + d2
+		seen = true
+		lx.i += w2
+	}
+	if !seen {
+		return parseErr(lx.s, start, ErrSyntax, "superscript sign with no digits")
+	}
+	if value > maxExponent {
+		return parseErr(lx.s, start, ErrExponentRange, "exponent %d out of range", value)
+	}
+	lx.toks = append(lx.toks, token{kind: tkSup, num: value * mul, pos: start})
+	return nil
+}
+
+// ident reads a unit symbol.
+func (lx *lexer) ident() {
+	start := lx.i
+	for lx.i < len(lx.s) {
+		r, w := utf8.DecodeRuneInString(lx.s[lx.i:])
+		if !isIdentRune(r) {
+			break
+		}
+		lx.i += w
+	}
+	lx.toks = append(lx.toks, token{kind: tkIdent, text: lx.s[start:lx.i], pos: start})
 }
 
 // parser is a recursive-descent parser over a token stream.
@@ -219,7 +264,7 @@ func (p *parser) parseExpr() (Unit, error) {
 	}
 	for {
 		t := p.peek()
-		sign := 0
+		var sign int
 		switch t.kind {
 		case tkMul:
 			p.next()
@@ -230,7 +275,7 @@ func (p *parser) parseExpr() (Unit, error) {
 		case tkIdent, tkInt, tkLParen:
 			// Juxtaposition (usually a space) is multiplication.
 			sign = 1
-		default:
+		case tkEOF, tkSup, tkPow, tkMinus, tkPlus, tkRParen:
 			return u, nil
 		}
 		rhs, err := p.parseTerm()
@@ -263,7 +308,7 @@ func (p *parser) parseTerm() (Unit, error) {
 	case tkSup:
 		p.next()
 		exp = t.num
-	default:
+	case tkEOF, tkIdent, tkInt, tkMul, tkDiv, tkMinus, tkPlus, tkLParen, tkRParen:
 		return u, nil
 	}
 	if exp == 1 {
@@ -285,18 +330,14 @@ func (p *parser) parseExponent() (int, error) {
 		sign = -1
 	case tkPlus:
 		p.next()
+	case tkEOF, tkIdent, tkInt, tkSup, tkMul, tkDiv, tkPow, tkLParen, tkRParen:
 	}
 	t := p.peek()
-	switch t.kind {
-	case tkInt:
-		p.next()
-		return sign * t.num, nil
-	case tkSup:
-		p.next()
-		return sign * t.num, nil
-	default:
+	if t.kind != tkInt && t.kind != tkSup {
 		return 0, p.errAt(t.pos, ErrSyntax, "expected an integer exponent")
 	}
+	p.next()
+	return sign * t.num, nil
 }
 
 // parseAtom parses a unit symbol, a parenthesised expression, or the literal 1.
@@ -335,9 +376,9 @@ func (p *parser) parseAtom() (Unit, error) {
 	case tkEOF:
 		return Unit{}, p.errAt(t.pos, ErrSyntax, "unexpected end of input")
 
-	default:
-		return Unit{}, p.errAt(t.pos, ErrSyntax, "unexpected %q", tokenText(t, p.input))
+	case tkSup, tkMul, tkDiv, tkPow, tkMinus, tkPlus, tkRParen:
 	}
+	return Unit{}, p.errAt(t.pos, ErrSyntax, "unexpected %q", tokenText(t, p.input))
 }
 
 // tokenText renders a token for an error message.
@@ -399,6 +440,8 @@ func (r *Registry) ParseUnit(s string) (Unit, error) {
 func (r *Registry) MustParseUnit(s string) Unit {
 	u, err := r.ParseUnit(s)
 	if err != nil {
+		// Must* functions panic by contract, like regexp.MustCompile.
+		// ast-grep-ignore: no-panic-in-library
 		panic(err)
 	}
 	return u
@@ -426,8 +469,7 @@ func (r *Registry) Parse(s string) (Quantity, error) {
 	}
 	u, err := r.ParseUnit(trimmed[n:])
 	if err != nil {
-		var pe *ParseError
-		if errors.As(err, &pe) {
+		if pe, ok := errors.AsType[*ParseError](err); ok {
 			// Re-anchor the offset onto the original input.
 			pe.Offset += strings.Index(s, trimmed) + n
 			pe.Input = s
@@ -442,6 +484,8 @@ func (r *Registry) Parse(s string) (Quantity, error) {
 func (r *Registry) MustParse(s string) Quantity {
 	q, err := r.Parse(s)
 	if err != nil {
+		// Must* functions panic by contract, like regexp.MustCompile.
+		// ast-grep-ignore: no-panic-in-library
 		panic(err)
 	}
 	return q
@@ -451,38 +495,41 @@ func (r *Registry) MustParse(s string) Quantity {
 // a float64 literal. It stops before an exponent marker that is not followed by
 // digits, so that "5eV" reads as 5 electronvolts rather than a broken exponent.
 func numberPrefixLen(s string) int {
-	i := 0
-	if i < len(s) && (s[i] == '+' || s[i] == '-') {
-		i++
-	}
-	digits := 0
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		i++
-		digits++
-	}
+	i := signLen(s, 0)
+	n := digitRun(s, i)
+	i += n
+	digits := n
 	if i < len(s) && s[i] == '.' {
-		i++
-		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-			i++
-			digits++
-		}
+		n = digitRun(s, i+1)
+		i += 1 + n
+		digits += n
 	}
 	if digits == 0 {
 		return 0
 	}
 	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
 		j := i + 1
-		if j < len(s) && (s[j] == '+' || s[j] == '-') {
-			j++
-		}
-		expDigits := 0
-		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
-			j++
-			expDigits++
-		}
-		if expDigits > 0 {
-			i = j
+		j += signLen(s, j)
+		if n := digitRun(s, j); n > 0 {
+			i = j + n
 		}
 	}
 	return i
+}
+
+// signLen returns 1 if s[i] is an ASCII sign, else 0.
+func signLen(s string, i int) int {
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		return 1
+	}
+	return 0
+}
+
+// digitRun returns the number of ASCII digits in s from i on.
+func digitRun(s string, i int) int {
+	n := 0
+	for i+n < len(s) && s[i+n] >= '0' && s[i+n] <= '9' {
+		n++
+	}
+	return n
 }

@@ -1,9 +1,10 @@
 package quanta
 
 import (
+	"cmp"
 	"fmt"
 	"math/big"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -33,46 +34,26 @@ type Registry struct {
 	mu      sync.RWMutex
 	symbols map[string]Unit
 	order   []string // canonical symbols, in definition order
+	// prefixes are the SI and binary prefixes, longest match first. They
+	// never change after NewRegistry, so reading them needs no lock.
+	prefixes []prefix
 }
 
 // NewRegistry returns an empty registry. No symbol is known to it until one is
 // defined; only the seven base dimensions themselves are built in.
 func NewRegistry() *Registry {
-	return &Registry{symbols: make(map[string]Unit)}
-}
-
-// define is the common registration path.
-func (r *Registry) define(u Unit, opts []Option) (Unit, error) {
-	u.prefixable = !u.IsAffine()
-	for _, o := range opts {
-		o(&u)
-	}
-	if u.symbol == "" {
-		return Unit{}, fmt.Errorf("empty symbol: %w", ErrInvalidUnit)
-	}
-	if u.factor == nil || u.factor.Sign() == 0 {
-		return Unit{}, fmt.Errorf("unit %q must have a non-zero factor: %w", u.symbol, ErrInvalidUnit)
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, exists := r.symbols[u.symbol]; exists {
-		return Unit{}, fmt.Errorf("symbol %q is already registered: %w", u.symbol, ErrDuplicateUnit)
-	}
-	r.symbols[u.symbol] = u
-	r.order = append(r.order, u.symbol)
-	return u, nil
+	return &Registry{symbols: make(map[string]Unit), prefixes: prefixes()}
 }
 
 // DefineBase registers a coherent base unit: one whose conversion factor to
 // itself is exactly 1, such as the metre for length. Use it to introduce a
 // dimension's reference unit, or to invent a dimension of your own.
 func (r *Registry) DefineBase(name, symbol string, d Dimension, opts ...Option) (Unit, error) {
-	return r.define(Unit{
+	return r.register(Unit{
 		name:   name,
 		symbol: symbol,
 		dim:    d,
-		factor: new(big.Rat).Set(ratOne),
+		factor: big.NewRat(1, 1),
 	}, opts)
 }
 
@@ -90,7 +71,7 @@ func (r *Registry) Define(name, symbol string, factor *big.Rat, base Unit, opts 
 	if factor == nil || factor.Sign() == 0 {
 		return Unit{}, fmt.Errorf("unit %q must have a non-zero factor: %w", symbol, ErrInvalidUnit)
 	}
-	return r.define(Unit{
+	return r.register(Unit{
 		name:   name,
 		symbol: symbol,
 		dim:    base.dim,
@@ -115,9 +96,9 @@ func (r *Registry) DefineAffine(name, symbol string, factor, offset *big.Rat, ba
 		return Unit{}, fmt.Errorf("unit %q must have a non-zero factor: %w", symbol, ErrInvalidUnit)
 	}
 	if offset == nil {
-		offset = ratZero
+		offset = new(big.Rat)
 	}
-	return r.define(Unit{
+	return r.register(Unit{
 		name:   name,
 		symbol: symbol,
 		dim:    base.dim,
@@ -151,19 +132,13 @@ func (r *Registry) Alias(symbol string, u Unit) error {
 // [Registry.ParseUnit] for that.
 func (r *Registry) Unit(symbol string) (Unit, bool) { return r.resolve(symbol) }
 
-// lookup is the exact, prefix-free symbol lookup.
-func (r *Registry) lookup(symbol string) (Unit, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	u, ok := r.symbols[symbol]
-	return u, ok
-}
-
 // MustUnit is [Registry.Unit] for symbols known to exist, such as package-level
 // variables and tests. It panics if the symbol is not registered.
 func (r *Registry) MustUnit(symbol string) Unit {
 	u, ok := r.Unit(symbol)
 	if !ok {
+		// Must* functions panic by contract, like regexp.MustCompile.
+		// ast-grep-ignore: no-panic-in-library
 		panic(fmt.Errorf("%w: %q", ErrUnknownUnit, symbol))
 	}
 	return u
@@ -179,8 +154,39 @@ func (r *Registry) Units() []Unit {
 	for _, s := range r.order {
 		out = append(out, r.symbols[s])
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].symbol < out[j].symbol })
+	slices.SortFunc(out, func(a, b Unit) int { return cmp.Compare(a.symbol, b.symbol) })
 	return out
+}
+
+// register is the common registration path.
+func (r *Registry) register(u Unit, opts []Option) (Unit, error) {
+	u.prefixable = !u.IsAffine()
+	for _, o := range opts {
+		o(&u)
+	}
+	if u.symbol == "" {
+		return Unit{}, fmt.Errorf("empty symbol: %w", ErrInvalidUnit)
+	}
+	if u.factor == nil || u.factor.Sign() == 0 {
+		return Unit{}, fmt.Errorf("unit %q must have a non-zero factor: %w", u.symbol, ErrInvalidUnit)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.symbols[u.symbol]; exists {
+		return Unit{}, fmt.Errorf("symbol %q is already registered: %w", u.symbol, ErrDuplicateUnit)
+	}
+	r.symbols[u.symbol] = u
+	r.order = append(r.order, u.symbol)
+	return u, nil
+}
+
+// lookup is the exact, prefix-free symbol lookup.
+func (r *Registry) lookup(symbol string) (Unit, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	u, ok := r.symbols[symbol]
+	return u, ok
 }
 
 // resolve turns a single identifier into a unit, trying the exact symbol first
@@ -190,7 +196,7 @@ func (r *Registry) resolve(sym string) (Unit, bool) {
 	if u, ok := r.lookup(sym); ok {
 		return u, true
 	}
-	for _, p := range prefixes {
+	for _, p := range r.prefixes {
 		rest, ok := strings.CutPrefix(sym, p.match)
 		if !ok || rest == "" {
 			continue

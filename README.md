@@ -26,7 +26,7 @@ the unit table is a registry you extend, not an enum you're stuck with.
 - **Typed errors.** `ErrDimensionMismatch`, `ErrAffineUnit`, `ErrUnknownUnit`,
   `ErrDuplicateUnit`, `ErrSyntax`, `ErrExponentRange`, plus a `*ParseError`
   with the offending input and byte offset.
-- **Zero dependencies.** Go 1.23+.
+- **Zero dependencies.** Go 1.26+.
 
 ```go
 import "github.com/zkrebbekx/quanta"

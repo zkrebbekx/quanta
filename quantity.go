@@ -31,25 +31,6 @@ type Quantity struct {
 // New returns the quantity value·u.
 func New(value float64, u Unit) Quantity { return Quantity{value: value, unit: u} }
 
-// exactSI returns the exact magnitude in coherent SI units, deriving it from
-// the float64 magnitude if no exact value is being carried. It returns nil for
-// a non-finite magnitude, which has no rational representation. The result
-// must not be mutated.
-func (q Quantity) exactSI() *big.Rat {
-	if q.si != nil {
-		return q.si
-	}
-	if math.IsNaN(q.value) || math.IsInf(q.value, 0) {
-		return nil
-	}
-	r := new(big.Rat).SetFloat64(q.value)
-	r.Mul(r, q.unit.fac())
-	if q.unit.offset != nil {
-		r.Add(r, q.unit.offset)
-	}
-	return r
-}
-
 // Value returns the magnitude in the quantity's own unit.
 func (q Quantity) Value() float64 { return q.value }
 
@@ -80,8 +61,8 @@ func convert(v float64, from, to Unit) float64 {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		f, _ := from.fac().Float64()
 		t, _ := to.fac().Float64()
-		fo, _ := from.off().Float64()
-		to64, _ := to.off().Float64()
+		fo := offsetFloat(from.offset)
+		to64 := offsetFloat(to.offset)
 		return (v*f + fo - to64) / t
 	}
 	r := new(big.Rat).SetFloat64(v)
@@ -148,6 +129,8 @@ func (q Quantity) In(u Unit) (Quantity, error) {
 func (q Quantity) MustIn(u Unit) Quantity {
 	out, err := q.In(u)
 	if err != nil {
+		// Must* functions panic by contract, like regexp.MustCompile.
+		// ast-grep-ignore: no-panic-in-library
 		panic(err)
 	}
 	return out
@@ -171,43 +154,6 @@ func (q Quantity) Add(o Quantity) (Quantity, error) { return q.addSub(o, 1) }
 // affine. Subtracting an affine quantity from a linear one is meaningless and
 // returns an error wrapping [ErrAffineUnit].
 func (q Quantity) Sub(o Quantity) (Quantity, error) { return q.addSub(o, -1) }
-
-func (q Quantity) addSub(o Quantity, sign float64) (Quantity, error) {
-	if q.unit.dim != o.unit.dim {
-		op := "add"
-		if sign < 0 {
-			op = "subtract"
-		}
-		return Quantity{}, fmt.Errorf("cannot %s %s and %s: %w",
-			op, q.unit.dim, o.unit.dim, ErrDimensionMismatch)
-	}
-
-	switch {
-	case q.unit.IsAffine() && o.unit.IsAffine():
-		if sign > 0 {
-			return Quantity{}, fmt.Errorf("cannot add two absolute %s quantities (%s, %s): %w",
-				q.unit.dim, q.unit.symbol, o.unit.symbol, ErrAffineUnit)
-		}
-		// Difference of two absolute values: a delta in q's scale.
-		d := q.unit.Delta()
-		return Quantity{value: q.value - convert(o.value, o.unit, q.unit), unit: d}, nil
-
-	case q.unit.IsAffine():
-		// Absolute ± difference: stays absolute, in q's unit.
-		return Quantity{value: q.value + sign*scale(o.value, o.unit, q.unit), unit: q.unit}, nil
-
-	case o.unit.IsAffine():
-		verb := "add"
-		if sign < 0 {
-			verb = "subtract"
-		}
-		return Quantity{}, fmt.Errorf("cannot %s the absolute quantity %s from a %s value: %w",
-			verb, o.unit.symbol, q.unit.symbol, ErrAffineUnit)
-
-	default:
-		return Quantity{value: q.value + sign*convert(o.value, o.unit, q.unit), unit: q.unit}, nil
-	}
-}
 
 // Mul returns q·o. The dimensions multiply and the units compound, so metres
 // times metres is m² and newtons times metres is N·m. Affine units may not be
@@ -332,3 +278,59 @@ func (q Quantity) Format(prec int) string {
 // to obtain one. Decode with [Registry.Parse] instead, which makes the choice
 // of registry explicit.
 func (q Quantity) MarshalText() ([]byte, error) { return []byte(q.String()), nil }
+
+// exactSI returns the exact magnitude in coherent SI units, deriving it from
+// the float64 magnitude if no exact value is being carried. It returns nil for
+// a non-finite magnitude, which has no rational representation. The result
+// must not be mutated.
+func (q Quantity) exactSI() *big.Rat {
+	if q.si != nil {
+		return q.si
+	}
+	if math.IsNaN(q.value) || math.IsInf(q.value, 0) {
+		return nil
+	}
+	r := new(big.Rat).SetFloat64(q.value)
+	r.Mul(r, q.unit.fac())
+	if q.unit.offset != nil {
+		r.Add(r, q.unit.offset)
+	}
+	return r
+}
+
+func (q Quantity) addSub(o Quantity, sign float64) (Quantity, error) {
+	if q.unit.dim != o.unit.dim {
+		op := "add"
+		if sign < 0 {
+			op = "subtract"
+		}
+		return Quantity{}, fmt.Errorf("cannot %s %s and %s: %w",
+			op, q.unit.dim, o.unit.dim, ErrDimensionMismatch)
+	}
+
+	switch {
+	case q.unit.IsAffine() && o.unit.IsAffine():
+		if sign > 0 {
+			return Quantity{}, fmt.Errorf("cannot add two absolute %s quantities (%s, %s): %w",
+				q.unit.dim, q.unit.symbol, o.unit.symbol, ErrAffineUnit)
+		}
+		// Difference of two absolute values: a delta in q's scale.
+		d := q.unit.Delta()
+		return Quantity{value: q.value - convert(o.value, o.unit, q.unit), unit: d}, nil
+
+	case q.unit.IsAffine():
+		// Absolute ± difference: stays absolute, in q's unit.
+		return Quantity{value: q.value + sign*scale(o.value, o.unit, q.unit), unit: q.unit}, nil
+
+	case o.unit.IsAffine():
+		verb := "add"
+		if sign < 0 {
+			verb = "subtract"
+		}
+		return Quantity{}, fmt.Errorf("cannot %s the absolute quantity %s from a %s value: %w",
+			verb, o.unit.symbol, q.unit.symbol, ErrAffineUnit)
+
+	default:
+		return Quantity{value: q.value + sign*convert(o.value, o.unit, q.unit), unit: q.unit}, nil
+	}
+}

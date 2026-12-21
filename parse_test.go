@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestParseUnitShapes(t *testing.T) {
@@ -51,7 +52,7 @@ func TestParseUnitShapes(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						got, err := testSI.ParseUnit(tc.in)
+						got, err := SI().ParseUnit(tc.in)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
 						}
@@ -73,11 +74,11 @@ func TestParseUnitShapes(t *testing.T) {
 				}
 				for _, in := range inputs {
 					t.Run(in, func(t *testing.T) {
-						first, err := testSI.ParseUnit(in)
+						first, err := SI().ParseUnit(in)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
 						}
-						second, err := testSI.ParseUnit(first.Symbol())
+						second, err := SI().ParseUnit(first.Symbol())
 						if err != nil {
 							t.Fatalf("re-parsing %q: %v", first.Symbol(), err)
 						}
@@ -91,7 +92,7 @@ func TestParseUnitShapes(t *testing.T) {
 
 		t.Run("When division is chained", func(t *testing.T) {
 			t.Run("Then it associates to the left", func(t *testing.T) {
-				got, err := testSI.ParseUnit("m/s/s")
+				got, err := SI().ParseUnit("m/s/s")
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -99,7 +100,7 @@ func TestParseUnitShapes(t *testing.T) {
 				if got.Dimension() != want {
 					t.Errorf("m/s/s = %v, want %v", got.Dimension(), want)
 				}
-				grouped, err := testSI.ParseUnit("J/kg·K")
+				grouped, err := SI().ParseUnit("J/kg·K")
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -123,7 +124,7 @@ func TestParseUnitShapes(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.in, func(t *testing.T) {
-						got, err := testSI.ParseUnit(tc.in)
+						got, err := SI().ParseUnit(tc.in)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
 						}
@@ -137,7 +138,7 @@ func TestParseUnitShapes(t *testing.T) {
 
 		t.Run("When a numeral other than one appears", func(t *testing.T) {
 			t.Run("Then it is refused", func(t *testing.T) {
-				if _, err := testSI.ParseUnit("2 m"); !errors.Is(err, ErrSyntax) {
+				if _, err := SI().ParseUnit("2 m"); !errors.Is(err, ErrSyntax) {
 					t.Errorf("got %v, want ErrSyntax", err)
 				}
 			})
@@ -166,7 +167,7 @@ func TestPrefixResolution(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.in, func(t *testing.T) {
-						got, err := testSI.ParseUnit(tc.in)
+						got, err := SI().ParseUnit(tc.in)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
 						}
@@ -192,7 +193,7 @@ func TestPrefixResolution(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.in, func(t *testing.T) {
-						got, err := testSI.ParseUnit(tc.in)
+						got, err := SI().ParseUnit(tc.in)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
 						}
@@ -208,7 +209,7 @@ func TestPrefixResolution(t *testing.T) {
 
 			t.Run("Then the kilogram itself takes no further prefix", func(t *testing.T) {
 				for _, in := range []string{"kkg", "mkg", "Mkg"} {
-					if _, err := testSI.ParseUnit(in); !errors.Is(err, ErrUnknownUnit) {
+					if _, err := SI().ParseUnit(in); !errors.Is(err, ErrUnknownUnit) {
 						t.Errorf("ParseUnit(%q) = %v, want ErrUnknownUnit", in, err)
 					}
 				}
@@ -216,12 +217,12 @@ func TestPrefixResolution(t *testing.T) {
 
 			t.Run("Then binary prefixes attach only to information units", func(t *testing.T) {
 				for _, in := range []string{"KiB", "MiB", "Gibit", "Tibit"} {
-					if _, err := testSI.ParseUnit(in); err != nil {
+					if _, err := SI().ParseUnit(in); err != nil {
 						t.Errorf("ParseUnit(%q) = %v, want success", in, err)
 					}
 				}
 				for _, in := range []string{"Mim", "Kis", "Gig"} {
-					if _, err := testSI.ParseUnit(in); !errors.Is(err, ErrUnknownUnit) {
+					if _, err := SI().ParseUnit(in); !errors.Is(err, ErrUnknownUnit) {
 						t.Errorf("ParseUnit(%q) = %v, want ErrUnknownUnit", in, err)
 					}
 				}
@@ -229,7 +230,7 @@ func TestPrefixResolution(t *testing.T) {
 
 			t.Run("Then a bare prefix is not a unit", func(t *testing.T) {
 				for _, in := range []string{"k", "da", "Ki", "µ"} {
-					if _, err := testSI.ParseUnit(in); !errors.Is(err, ErrUnknownUnit) {
+					if _, err := SI().ParseUnit(in); !errors.Is(err, ErrUnknownUnit) {
 						t.Errorf("ParseUnit(%q) = %v, want ErrUnknownUnit", in, err)
 					}
 				}
@@ -248,7 +249,7 @@ func TestPrefixResolution(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.in, func(t *testing.T) {
-						got, err := testSI.ParseUnit(tc.in)
+						got, err := SI().ParseUnit(tc.in)
 						if tc.want == nil {
 							if err == nil {
 								t.Fatalf("ParseUnit(%q) unexpectedly succeeded", tc.in)
@@ -303,7 +304,7 @@ func TestParseUnitErrors(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						_, err := testSI.ParseUnit(tc.in)
+						_, err := SI().ParseUnit(tc.in)
 						if err == nil {
 							t.Fatal("expected an error")
 						}
@@ -329,7 +330,7 @@ func TestParseUnitErrors(t *testing.T) {
 
 			t.Run("Then deeply nested input is refused rather than crashing", func(t *testing.T) {
 				in := strings.Repeat("(", 200) + "m" + strings.Repeat(")", 200)
-				if _, err := testSI.ParseUnit(in); !errors.Is(err, ErrSyntax) {
+				if _, err := SI().ParseUnit(in); !errors.Is(err, ErrSyntax) {
 					t.Errorf("got %v, want ErrSyntax", err)
 				}
 			})
@@ -365,7 +366,7 @@ func TestParseQuantity(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						got, err := testSI.Parse(tc.in)
+						got, err := SI().Parse(tc.in)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
 						}
@@ -400,7 +401,7 @@ func TestParseQuantity(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						_, err := testSI.Parse(tc.in)
+						_, err := SI().Parse(tc.in)
 						if err == nil {
 							t.Fatal("expected an error")
 						}
@@ -422,7 +423,7 @@ func TestParseQuantity(t *testing.T) {
 			})
 
 			t.Run("Then the wrapped sentinel is reachable through Unwrap", func(t *testing.T) {
-				_, err := testSI.Parse("5 zzz")
+				_, err := SI().Parse("5 zzz")
 				var pe *ParseError
 				if !errors.As(err, &pe) {
 					t.Fatal("not a ParseError")
@@ -496,13 +497,29 @@ func TestLexer(t *testing.T) {
 			})
 
 			t.Run("Then an unknown token renders in the error message", func(t *testing.T) {
-				_, err := testSI.ParseUnit("m ) s")
+				_, err := SI().ParseUnit("m ) s")
 				var pe *ParseError
 				if !errors.As(err, &pe) {
 					t.Fatalf("not a ParseError: %v", err)
 				}
 				if !strings.Contains(pe.Msg, ")") {
 					t.Errorf("Msg = %q, want it to mention %q", pe.Msg, ")")
+				}
+			})
+		})
+	})
+}
+
+func TestSuperscriptDigits(t *testing.T) {
+	t.Run("Given every decimal digit", func(t *testing.T) {
+		t.Run("When it is written as a superscript and read back", func(t *testing.T) {
+			t.Run("Then the digit survives the round trip", func(t *testing.T) {
+				for d := range 10 {
+					r, _ := utf8.DecodeRuneInString(superscriptDigit(d))
+					got, sign, ok := superscriptValue(r)
+					if !ok || sign != 0 || got != d {
+						t.Errorf("digit %d: got (%d, %d, %v)", d, got, sign, ok)
+					}
 				}
 			})
 		})

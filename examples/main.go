@@ -38,9 +38,9 @@ func main() {
 
 	total := quanta.New(0, si.MustParseUnit("m^2"))
 	for _, e := range elements {
-		area, err := si.Parse(e.area)
-		if err != nil {
-			log.Fatal(err)
+		area, parseErr := si.Parse(e.area)
+		if parseErr != nil {
+			log.Fatal(parseErr)
 		}
 		total, err = total.Add(area)
 		if err != nil {
@@ -90,8 +90,7 @@ func main() {
 		fmt.Printf("\nrefused             = %v\n", err)
 	}
 	if _, err := si.ParseUnit("W/(m^2·°C)"); errors.Is(err, quanta.ErrAffineUnit) {
-		var pe *quanta.ParseError
-		if errors.As(err, &pe) {
+		if pe, ok := errors.AsType[*quanta.ParseError](err); ok {
 			fmt.Printf("refused             = %s (offset %d)\n", pe.Msg, pe.Offset)
 		}
 	}

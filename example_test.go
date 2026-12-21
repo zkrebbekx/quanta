@@ -77,8 +77,7 @@ func Example_affineRejected() {
 	_, err := si.ParseUnit("°C/m")
 	fmt.Println(errors.Is(err, quanta.ErrAffineUnit))
 
-	var pe *quanta.ParseError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*quanta.ParseError](err); ok {
 		fmt.Println(pe.Offset)
 	}
 	// Output:

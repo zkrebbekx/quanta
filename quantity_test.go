@@ -9,13 +9,9 @@ import (
 	"testing"
 )
 
-// testSI is a registry shared by the tests. Registries are immutable in
-// practice once built, and every test that mutates one builds its own.
-var testSI = SI()
-
 func u(t *testing.T, symbol string) Unit {
 	t.Helper()
-	unit, ok := testSI.Unit(symbol)
+	unit, ok := SI().Unit(symbol)
 	if !ok {
 		t.Fatalf("unit %q is not registered", symbol)
 	}
@@ -24,7 +20,7 @@ func u(t *testing.T, symbol string) Unit {
 
 func TestQuantityAccessors(t *testing.T) {
 	t.Run("Given a quantity built from a value and a unit", func(t *testing.T) {
-		q := New(9.81, testSI.MustParseUnit("m/s^2"))
+		q := New(9.81, SI().MustParseUnit("m/s^2"))
 
 		t.Run("When its parts are read back", func(t *testing.T) {
 			t.Run("Then the value, unit and dimension are as given", func(t *testing.T) {
@@ -72,14 +68,14 @@ func TestExactRoundTrips(t *testing.T) {
 
 		t.Run("When a value is converted around the chain and back", func(t *testing.T) {
 			t.Run("Then the original float64 is recovered bit for bit", func(t *testing.T) {
-				rng := rand.New(rand.NewSource(20260720))
+				rng := rand.New(rand.NewSource(20260720)) //nolint:gosec // G404: seeded so a failure replays; nothing here is secret.
 				for _, chain := range chains {
 					t.Run(chain[0], func(t *testing.T) {
-						for i := 0; i < 2000; i++ {
+						for range 2000 {
 							v := rng.Float64() * math.Pow(10, float64(rng.Intn(12)-6))
-							q := New(v, testSI.MustParseUnit(chain[0]))
+							q := New(v, SI().MustParseUnit(chain[0]))
 							for _, sym := range chain[1:] {
-								q = q.MustIn(testSI.MustParseUnit(sym))
+								q = q.MustIn(SI().MustParseUnit(sym))
 							}
 							if q.Value() != v {
 								t.Fatalf("chain %v: %v came back as %v", chain, v, q.Value())
@@ -116,7 +112,7 @@ func TestExactRoundTrips(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						q := testSI.MustParse(tc.have).MustIn(testSI.MustParseUnit(tc.in))
+						q := SI().MustParse(tc.have).MustIn(SI().MustParseUnit(tc.in))
 						if q.Value() != tc.want {
 							t.Errorf("%s in %s = %v, want %v", tc.have, tc.in, q.Value(), tc.want)
 						}
@@ -130,7 +126,7 @@ func TestExactRoundTrips(t *testing.T) {
 				const v = 1.2345678901234567
 				q := New(v, u(t, "m"))
 				hops := []string{"in", "ft", "yd", "mi", "nmi", "km", "mm", "m"}
-				for i := 0; i < 100; i++ {
+				for i := range 100 {
 					q = q.MustIn(u(t, hops[i%len(hops)]))
 				}
 				if got := q.MustIn(u(t, "m")).Value(); got != v {
@@ -180,8 +176,8 @@ func TestAffineConversion(t *testing.T) {
 			})
 
 			t.Run("Then round trips are exact", func(t *testing.T) {
-				rng := rand.New(rand.NewSource(7))
-				for i := 0; i < 5000; i++ {
+				rng := rand.New(rand.NewSource(7)) //nolint:gosec // G404: seeded so a failure replays; nothing here is secret.
+				for range 5000 {
 					v := rng.Float64()*600 - 300
 					q := New(v, degC)
 					if got := q.MustIn(degF).MustIn(kelvin).MustIn(degC).Value(); got != v {
@@ -278,7 +274,7 @@ func TestAffineRejection(t *testing.T) {
 			t.Run("Then parsing fails with ErrAffineUnit", func(t *testing.T) {
 				for _, expr := range []string{"°C/m", "m·°C", "°C^2", "°C²", "1/°C", "(°C)/s", "°F·m"} {
 					t.Run(expr, func(t *testing.T) {
-						if _, err := testSI.ParseUnit(expr); !errors.Is(err, ErrAffineUnit) {
+						if _, err := SI().ParseUnit(expr); !errors.Is(err, ErrAffineUnit) {
 							t.Errorf("ParseUnit(%q) = %v, want ErrAffineUnit", expr, err)
 						}
 					})
@@ -286,7 +282,7 @@ func TestAffineRejection(t *testing.T) {
 			})
 
 			t.Run("Then it may still stand alone", func(t *testing.T) {
-				got, err := testSI.ParseUnit("°C")
+				got, err := SI().ParseUnit("°C")
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -298,7 +294,7 @@ func TestAffineRejection(t *testing.T) {
 
 		t.Run("When it is prefixed", func(t *testing.T) {
 			t.Run("Then the prefix is refused", func(t *testing.T) {
-				if _, err := testSI.ParseUnit("m°C"); !errors.Is(err, ErrUnknownUnit) {
+				if _, err := SI().ParseUnit("m°C"); !errors.Is(err, ErrUnknownUnit) {
 					t.Errorf("got %v, want ErrUnknownUnit", err)
 				}
 			})
@@ -401,7 +397,7 @@ func TestQuantityArithmetic(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						a, b := testSI.MustParse(tc.a), testSI.MustParse(tc.b)
+						a, b := SI().MustParse(tc.a), SI().MustParse(tc.b)
 						sum, err := a.Add(b)
 						if err != nil {
 							t.Fatalf("Add: %v", err)
@@ -440,7 +436,7 @@ func TestQuantityArithmetic(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						a, b := testSI.MustParse(tc.a), testSI.MustParse(tc.b)
+						a, b := SI().MustParse(tc.a), SI().MustParse(tc.b)
 						var (
 							got Quantity
 							err error
@@ -468,7 +464,7 @@ func TestQuantityArithmetic(t *testing.T) {
 
 			t.Run("Then a fully cancelled product keeps its magnitude", func(t *testing.T) {
 				// 1 km / 1 m is dimensionless but is 1000, not 1.
-				q, err := testSI.MustParse("1 km").Div(testSI.MustParse("1 m"))
+				q, err := SI().MustParse("1 km").Div(SI().MustParse("1 m"))
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -495,7 +491,7 @@ func TestQuantityArithmetic(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						got, err := testSI.MustParse(tc.have).Pow(tc.n)
+						got, err := SI().MustParse(tc.have).Pow(tc.n)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
 						}
@@ -507,11 +503,11 @@ func TestQuantityArithmetic(t *testing.T) {
 			})
 
 			t.Run("Then the exact factor is carried into conversions", func(t *testing.T) {
-				areaInFeet, err := testSI.MustParse("3 ft").Pow(2)
+				areaInFeet, err := SI().MustParse("3 ft").Pow(2)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
-				got := areaInFeet.MustIn(testSI.MustParseUnit("m^2"))
+				got := areaInFeet.MustIn(SI().MustParseUnit("m^2"))
 				want := 9 * 0.3048 * 0.3048
 				if math.Abs(got.Value()-want) > 1e-15 {
 					t.Errorf("got %v, want %v", got.Value(), want)
@@ -521,14 +517,14 @@ func TestQuantityArithmetic(t *testing.T) {
 
 		t.Run("When Neg and Abs are applied", func(t *testing.T) {
 			t.Run("Then only the magnitude changes", func(t *testing.T) {
-				q := testSI.MustParse("-3 m")
+				q := SI().MustParse("-3 m")
 				if got := q.Neg(); got.Value() != 3 || got.Unit().Symbol() != "m" {
 					t.Errorf("Neg = %v", got)
 				}
 				if got := q.Abs(); got.Value() != 3 || got.Unit().Symbol() != "m" {
 					t.Errorf("Abs = %v", got)
 				}
-				if got := testSI.MustParse("3 m").Abs(); got.Value() != 3 {
+				if got := SI().MustParse("3 m").Abs(); got.Value() != 3 {
 					t.Errorf("Abs of a positive value = %v", got)
 				}
 			})
@@ -538,7 +534,7 @@ func TestQuantityArithmetic(t *testing.T) {
 
 func TestExponentRange(t *testing.T) {
 	t.Run("Given a unit with a very large dimension exponent", func(t *testing.T) {
-		big100 := testSI.MustParseUnit("m^100")
+		big100 := SI().MustParseUnit("m^100")
 
 		t.Run("When an operation would push it past int8", func(t *testing.T) {
 			t.Run("Then it fails with ErrExponentRange", func(t *testing.T) {
@@ -549,7 +545,7 @@ func TestExponentRange(t *testing.T) {
 				}{
 					{"Pow", func() (Quantity, error) { return q.Pow(2) }},
 					{"Mul", func() (Quantity, error) { return q.Mul(q) }},
-					{"Div", func() (Quantity, error) { return New(1, testSI.MustParseUnit("1/m^100")).Div(q) }},
+					{"Div", func() (Quantity, error) { return New(1, SI().MustParseUnit("1/m^100")).Div(q) }},
 				}
 				for _, op := range ops {
 					t.Run(op.name, func(t *testing.T) {
@@ -565,7 +561,7 @@ func TestExponentRange(t *testing.T) {
 
 func TestDimensionMismatch(t *testing.T) {
 	t.Run("Given quantities of different dimensions", func(t *testing.T) {
-		length, duration := testSI.MustParse("5 m"), testSI.MustParse("3 s")
+		length, duration := SI().MustParse("5 m"), SI().MustParse("3 s")
 
 		t.Run("When they are combined or compared", func(t *testing.T) {
 			t.Run("Then the operation fails with ErrDimensionMismatch", func(t *testing.T) {
@@ -627,7 +623,7 @@ func TestComparison(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.name, func(t *testing.T) {
-						a, b := testSI.MustParse(tc.a), testSI.MustParse(tc.b)
+						a, b := SI().MustParse(tc.a), SI().MustParse(tc.b)
 						got, err := a.Cmp(b)
 						if err != nil {
 							t.Fatalf("unexpected error: %v", err)
@@ -644,14 +640,14 @@ func TestComparison(t *testing.T) {
 
 			t.Run("Then NaN compares as equal, as float64 does", func(t *testing.T) {
 				nan := New(math.NaN(), u(t, "m"))
-				got, err := nan.Cmp(testSI.MustParse("1 m"))
+				got, err := nan.Cmp(SI().MustParse("1 m"))
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
 				if got != 0 {
 					t.Errorf("Cmp with NaN = %d, want 0", got)
 				}
-				if nan.Equal(testSI.MustParse("1 m")) {
+				if nan.Equal(SI().MustParse("1 m")) {
 					t.Error("NaN compared equal to 1 m")
 				}
 			})
@@ -691,11 +687,11 @@ func TestNonFiniteValues(t *testing.T) {
 
 			t.Run("Then a converted infinity still compares", func(t *testing.T) {
 				inf := New(math.Inf(1), u(t, "m"))
-				got, err := inf.Cmp(testSI.MustParse("1 m"))
+				got, err := inf.Cmp(SI().MustParse("1 m"))
 				if err != nil || got != 1 {
 					t.Errorf("Cmp = %d, %v; want 1, nil", got, err)
 				}
-				if inf.Equal(testSI.MustParse("1 m")) {
+				if inf.Equal(SI().MustParse("1 m")) {
 					t.Error("infinity compared equal to 1 m")
 				}
 			})
@@ -714,7 +710,7 @@ func TestQuantityFormatting(t *testing.T) {
 					str    string
 					format string
 				}{
-					{"acceleration", New(9.80665, testSI.MustParseUnit("m/s^2")), 2, "9.80665 m/s²", "9.81 m/s²"},
+					{"acceleration", New(9.80665, SI().MustParseUnit("m/s^2")), 2, "9.80665 m/s²", "9.81 m/s²"},
 					{"whole number", New(3, u(t, "m")), 1, "3 m", "3.0 m"},
 					{"dimensionless", New(2.5, One), 3, "2.5", "2.500"},
 					{"negative", New(-40, u(t, "°C")), 0, "-40 °C", "-40 °C"},
@@ -735,7 +731,7 @@ func TestQuantityFormatting(t *testing.T) {
 
 		t.Run("When marshalled as text", func(t *testing.T) {
 			t.Run("Then the text matches String", func(t *testing.T) {
-				q := New(9.81, testSI.MustParseUnit("m/s^2"))
+				q := New(9.81, SI().MustParseUnit("m/s^2"))
 				b, err := q.MarshalText()
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -746,9 +742,9 @@ func TestQuantityFormatting(t *testing.T) {
 			})
 
 			t.Run("Then it round-trips through the registry parser", func(t *testing.T) {
-				q := New(9.81, testSI.MustParseUnit("m/s^2"))
+				q := New(9.81, SI().MustParseUnit("m/s^2"))
 				b, _ := q.MarshalText()
-				back, err := testSI.Parse(string(b))
+				back, err := SI().Parse(string(b))
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -777,7 +773,7 @@ func TestUnitInternals(t *testing.T) {
 		t.Run("When ratPow is asked for the zeroth power", func(t *testing.T) {
 			t.Run("Then it returns exactly one", func(t *testing.T) {
 				got, err := ratPow(big.NewRat(7, 3), 0)
-				if err != nil || got.Cmp(ratOne) != 0 {
+				if err != nil || got.Cmp(big.NewRat(1, 1)) != 0 {
 					t.Errorf("ratPow(7/3, 0) = %v, %v", got, err)
 				}
 			})
@@ -786,7 +782,7 @@ func TestUnitInternals(t *testing.T) {
 		t.Run("When accessors are used on the zero Unit", func(t *testing.T) {
 			t.Run("Then it behaves as the dimensionless unit one", func(t *testing.T) {
 				var z Unit
-				if z.Factor().Cmp(ratOne) != 0 {
+				if z.Factor().Cmp(big.NewRat(1, 1)) != 0 {
 					t.Errorf("Factor = %v, want 1", z.Factor())
 				}
 				if z.Offset().Sign() != 0 {
@@ -835,6 +831,33 @@ func TestUnitInternals(t *testing.T) {
 				}
 				if got := u(t, "m").Name(); got != "metre" {
 					t.Errorf("Name = %q, want %q", got, "metre")
+				}
+			})
+		})
+	})
+}
+
+func TestSameRat(t *testing.T) {
+	t.Run("Given rationals where nil stands for a default", func(t *testing.T) {
+		t.Run("When they are compared", func(t *testing.T) {
+			t.Run("Then nil equals the default and nothing else", func(t *testing.T) {
+				cases := []struct {
+					a, b *big.Rat
+					def  int64
+					want bool
+				}{
+					{nil, nil, 1, true},
+					{nil, big.NewRat(1, 1), 1, true},
+					{big.NewRat(1, 1), nil, 1, true},
+					{nil, big.NewRat(2, 1), 1, false},
+					{big.NewRat(1, 2), nil, 0, false},
+					{big.NewRat(0, 1), nil, 0, true},
+					{big.NewRat(5, 9), big.NewRat(10, 18), 0, true},
+				}
+				for _, c := range cases {
+					if got := sameRat(c.a, c.b, c.def); got != c.want {
+						t.Errorf("sameRat(%v, %v, %d) = %v, want %v", c.a, c.b, c.def, got, c.want)
+					}
 				}
 			})
 		})
