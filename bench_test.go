@@ -2,136 +2,126 @@ package quanta
 
 import "testing"
 
-var (
-	benchSI       = SI()
-	benchQuantity Quantity
-	benchUnit     Unit
-	benchString   string
-	benchBool     bool
-)
-
 func BenchmarkConvertSameDimension(b *testing.B) {
-	from, to := benchSI.MustUnit("mi"), benchSI.MustUnit("m")
+	si := SI()
+	from, to := si.MustUnit("mi"), si.MustUnit("m")
 	q := New(26.2, from)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchQuantity = q.MustIn(to)
+	for b.Loop() {
+		q.MustIn(to)
 	}
 }
 
 func BenchmarkConvertChain(b *testing.B) {
-	q := New(26.2, benchSI.MustUnit("mi"))
-	ft, nmi, m := benchSI.MustUnit("ft"), benchSI.MustUnit("nmi"), benchSI.MustUnit("m")
+	si := SI()
+	q := New(26.2, si.MustUnit("mi"))
+	ft, nmi, m := si.MustUnit("ft"), si.MustUnit("nmi"), si.MustUnit("m")
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchQuantity = q.MustIn(ft).MustIn(nmi).MustIn(m)
+	for b.Loop() {
+		q.MustIn(ft).MustIn(nmi).MustIn(m)
 	}
 }
 
 func BenchmarkConvertAffine(b *testing.B) {
-	degC, degF := benchSI.MustUnit("°C"), benchSI.MustUnit("°F")
+	si := SI()
+	degC, degF := si.MustUnit("°C"), si.MustUnit("°F")
 	q := New(21.5, degC)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchQuantity = q.MustIn(degF)
+	for b.Loop() {
+		q.MustIn(degF)
 	}
 }
 
 func BenchmarkAdd(b *testing.B) {
-	x := New(1, benchSI.MustUnit("km"))
-	y := New(500, benchSI.MustUnit("m"))
+	si := SI()
+	x := New(1, si.MustUnit("km"))
+	y := New(500, si.MustUnit("m"))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchQuantity, _ = x.Add(y)
+	for b.Loop() {
+		_, _ = x.Add(y)
 	}
 }
 
 func BenchmarkMul(b *testing.B) {
-	x := New(3, benchSI.MustUnit("m"))
-	y := New(4, benchSI.MustUnit("s"))
+	si := SI()
+	x := New(3, si.MustUnit("m"))
+	y := New(4, si.MustUnit("s"))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchQuantity, _ = x.Mul(y)
+	for b.Loop() {
+		_, _ = x.Mul(y)
 	}
 }
 
 func BenchmarkCmp(b *testing.B) {
-	x := New(1, benchSI.MustUnit("km"))
-	y := New(999, benchSI.MustUnit("m"))
+	si := SI()
+	x := New(1, si.MustUnit("km"))
+	y := New(999, si.MustUnit("m"))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchBool = x.Equal(y)
+	for b.Loop() {
+		x.Equal(y)
 	}
 }
 
 func BenchmarkLookupSymbol(b *testing.B) {
+	si := SI()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchUnit, _ = benchSI.Unit("m")
+	for b.Loop() {
+		_, _ = si.Unit("m")
 	}
 }
 
 func BenchmarkLookupPrefixed(b *testing.B) {
+	si := SI()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchUnit, _ = benchSI.Unit("km")
+	for b.Loop() {
+		_, _ = si.Unit("km")
 	}
 }
 
 func BenchmarkParseUnitSimple(b *testing.B) {
+	si := SI()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchUnit = benchSI.MustParseUnit("m")
+	for b.Loop() {
+		si.MustParseUnit("m")
 	}
 }
 
 func BenchmarkParseUnitCompound(b *testing.B) {
+	si := SI()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchUnit = benchSI.MustParseUnit("kg·m/s^2")
+	for b.Loop() {
+		si.MustParseUnit("kg·m/s^2")
 	}
 }
 
 func BenchmarkParseQuantity(b *testing.B) {
+	si := SI()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchQuantity = benchSI.MustParse("9.81 m/s^2")
+	for b.Loop() {
+		si.MustParse("9.81 m/s^2")
 	}
 }
 
 func BenchmarkQuantityString(b *testing.B) {
-	q := New(9.81, benchSI.MustParseUnit("m/s^2"))
+	si := SI()
+	q := New(9.81, si.MustParseUnit("m/s^2"))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchString = q.String()
+	for b.Loop() {
+		_ = q.String()
 	}
 }
 
 func BenchmarkDimensionMul(b *testing.B) {
 	x, y := Length.Div(Time), Mass.Mul(Time)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_ = x.Mul(y)
 	}
 }
 
 func BenchmarkSIRegistry(b *testing.B) {
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchUnit = SI().MustUnit("m")
+	for b.Loop() {
+		SI().MustUnit("m")
 	}
 }

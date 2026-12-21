@@ -1,6 +1,9 @@
 package quanta
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Base-quantity indices into a [Dimension].
 const (
@@ -38,22 +41,26 @@ var (
 
 // baseSymbols are the conventional single-letter dimension symbols, indexed by
 // the Idx* constants.
-var baseSymbols = [NumBaseQuantities]string{
-	IdxLength:            "L",
-	IdxMass:              "M",
-	IdxTime:              "T",
-	IdxCurrent:           "I",
-	IdxTemperature:       "Θ",
-	IdxAmount:            "N",
-	IdxLuminousIntensity: "J",
+func baseSymbols() [NumBaseQuantities]string {
+	return [NumBaseQuantities]string{
+		IdxLength:            "L",
+		IdxMass:              "M",
+		IdxTime:              "T",
+		IdxCurrent:           "I",
+		IdxTemperature:       "Θ",
+		IdxAmount:            "N",
+		IdxLuminousIntensity: "J",
+	}
 }
 
 // displayOrder fixes the order in which base symbols appear in [Dimension.String],
-// following the customary M·L·T ordering of dimensional analysis. It is a
-// constant of the package, so String output is fully deterministic.
-var displayOrder = [NumBaseQuantities]int{
-	IdxMass, IdxLength, IdxTime, IdxCurrent,
-	IdxTemperature, IdxAmount, IdxLuminousIntensity,
+// following the customary M·L·T ordering of dimensional analysis. It is fixed,
+// so String output is fully deterministic.
+func displayOrder() [NumBaseQuantities]int {
+	return [NumBaseQuantities]int{
+		IdxMass, IdxLength, IdxTime, IdxCurrent,
+		IdxTemperature, IdxAmount, IdxLuminousIntensity,
+	}
 }
 
 // clamp8 saturates n to the int8 range.
@@ -165,7 +172,8 @@ func (d Dimension) String() string {
 		return "1"
 	}
 	var b strings.Builder
-	for _, i := range displayOrder {
+	symbols := baseSymbols()
+	for _, i := range displayOrder() {
 		e := d[i]
 		if e == 0 {
 			continue
@@ -173,7 +181,7 @@ func (d Dimension) String() string {
 		if b.Len() > 0 {
 			b.WriteString("·")
 		}
-		b.WriteString(baseSymbols[i])
+		b.WriteString(symbols[i])
 		if e != 1 {
 			b.WriteString(superscript(int(e)))
 		}
@@ -181,13 +189,36 @@ func (d Dimension) String() string {
 	return b.String()
 }
 
-// superscriptDigits maps 0-9 to their Unicode superscript forms.
-var superscriptDigits = [10]string{"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"}
+// superscriptDigit returns the superscript form of the digit d, 0-9.
+func superscriptDigit(d int) string {
+	switch d {
+	case 0:
+		return "⁰"
+	case 1:
+		return "¹"
+	case 2:
+		return "²"
+	case 3:
+		return "³"
+	case 4:
+		return "⁴"
+	case 5:
+		return "⁵"
+	case 6:
+		return "⁶"
+	case 7:
+		return "⁷"
+	case 8:
+		return "⁸"
+	default:
+		return "⁹"
+	}
+}
 
 // superscript renders n using Unicode superscript characters.
 func superscript(n int) string {
 	if n == 0 {
-		return superscriptDigits[0]
+		return superscriptDigit(0)
 	}
 	neg := n < 0
 	if neg {
@@ -195,15 +226,15 @@ func superscript(n int) string {
 	}
 	var digits []string
 	for n > 0 {
-		digits = append(digits, superscriptDigits[n%10])
+		digits = append(digits, superscriptDigit(n%10))
 		n /= 10
 	}
 	var b strings.Builder
 	if neg {
 		b.WriteString("⁻")
 	}
-	for i := len(digits) - 1; i >= 0; i-- {
-		b.WriteString(digits[i])
+	for _, digit := range slices.Backward(digits) {
+		b.WriteString(digit)
 	}
 	return b.String()
 }

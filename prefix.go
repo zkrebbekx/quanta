@@ -1,8 +1,9 @@
 package quanta
 
 import (
+	"cmp"
 	"math/big"
-	"sort"
+	"slices"
 )
 
 // prefix is an SI decimal or IEC binary multiplier that may be attached to a
@@ -35,21 +36,37 @@ func pow2(n int) *big.Rat {
 
 // prefixes lists every SI decimal prefix from quecto to quetta and every IEC
 // binary prefix. Factors are exact rationals, never floats.
-var prefixes = func() []prefix {
+func prefixes() []prefix {
 	decimal := []struct {
 		sym   string
 		match string
 		name  string
 		exp   int
 	}{
-		{"Q", "", "quetta", 30}, {"R", "", "ronna", 27}, {"Y", "", "yotta", 24},
-		{"Z", "", "zetta", 21}, {"E", "", "exa", 18}, {"P", "", "peta", 15},
-		{"T", "", "tera", 12}, {"G", "", "giga", 9}, {"M", "", "mega", 6},
-		{"k", "", "kilo", 3}, {"h", "", "hecto", 2}, {"da", "", "deca", 1},
-		{"d", "", "deci", -1}, {"c", "", "centi", -2}, {"m", "", "milli", -3},
-		{"µ", "", "micro", -6}, {"µ", "u", "micro", -6}, {"n", "", "nano", -9},
-		{"p", "", "pico", -12}, {"f", "", "femto", -15}, {"a", "", "atto", -18},
-		{"z", "", "zepto", -21}, {"y", "", "yocto", -24}, {"r", "", "ronto", -27},
+		{"Q", "", "quetta", 30},
+		{"R", "", "ronna", 27},
+		{"Y", "", "yotta", 24},
+		{"Z", "", "zetta", 21},
+		{"E", "", "exa", 18},
+		{"P", "", "peta", 15},
+		{"T", "", "tera", 12},
+		{"G", "", "giga", 9},
+		{"M", "", "mega", 6},
+		{"k", "", "kilo", 3},
+		{"h", "", "hecto", 2},
+		{"da", "", "deca", 1},
+		{"d", "", "deci", -1},
+		{"c", "", "centi", -2},
+		{"m", "", "milli", -3},
+		{"µ", "", "micro", -6},
+		{"µ", "u", "micro", -6},
+		{"n", "", "nano", -9},
+		{"p", "", "pico", -12},
+		{"f", "", "femto", -15},
+		{"a", "", "atto", -18},
+		{"z", "", "zepto", -21},
+		{"y", "", "yocto", -24},
+		{"r", "", "ronto", -27},
 		{"q", "", "quecto", -30},
 	}
 	binary := []struct {
@@ -57,9 +74,14 @@ var prefixes = func() []prefix {
 		name string
 		exp  int
 	}{
-		{"Ki", "kibi", 10}, {"Mi", "mebi", 20}, {"Gi", "gibi", 30},
-		{"Ti", "tebi", 40}, {"Pi", "pebi", 50}, {"Ei", "exbi", 60},
-		{"Zi", "zebi", 70}, {"Yi", "yobi", 80},
+		{"Ki", "kibi", 10},
+		{"Mi", "mebi", 20},
+		{"Gi", "gibi", 30},
+		{"Ti", "tebi", 40},
+		{"Pi", "pebi", 50},
+		{"Ei", "exbi", 60},
+		{"Zi", "zebi", 70},
+		{"Yi", "yobi", 80},
 	}
 
 	out := make([]prefix, 0, len(decimal)+len(binary))
@@ -79,14 +101,11 @@ var prefixes = func() []prefix {
 	// Longest match first, then lexicographic, so that resolution is
 	// deterministic and multi-character prefixes ("da", "Ki") are tried before
 	// the single-character ones they start with.
-	sort.Slice(out, func(i, j int) bool {
-		if len(out[i].match) != len(out[j].match) {
-			return len(out[i].match) > len(out[j].match)
-		}
-		return out[i].match < out[j].match
+	slices.SortFunc(out, func(a, b prefix) int {
+		return cmp.Or(cmp.Compare(len(b.match), len(a.match)), cmp.Compare(a.match, b.match))
 	})
 	return out
-}()
+}
 
 // apply returns u scaled by the prefix, with a synthesised symbol and name.
 func (p prefix) apply(u Unit) Unit {

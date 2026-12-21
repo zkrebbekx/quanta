@@ -3,7 +3,7 @@ package quanta
 import (
 	"errors"
 	"math/big"
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -37,7 +37,7 @@ func TestRegistryDefinition(t *testing.T) {
 			}
 
 			t.Run("Then they resolve with the right dimension and factor", func(t *testing.T) {
-				if metre.Dimension() != Length || metre.Factor().Cmp(ratOne) != 0 {
+				if metre.Dimension() != Length || metre.Factor().Cmp(big.NewRat(1, 1)) != 0 {
 					t.Errorf("metre = %+v", metre)
 				}
 				if league.Dimension() != Length || league.Factor().Cmp(big.NewRat(5556, 1)) != 0 {
@@ -73,7 +73,7 @@ func TestRegistryDefinition(t *testing.T) {
 				}{
 					{"DefineBase", errOfUnit(r.DefineBase("meter", "m", Length))},
 					{"Define", errOfUnit(r.Define("mile", "m", big.NewRat(1609, 1), m))},
-					{"DefineAffine", errOfUnit(r.DefineAffine("weird", "m", ratOne, ratOne, m))},
+					{"DefineAffine", errOfUnit(r.DefineAffine("weird", "m", big.NewRat(1, 1), big.NewRat(1, 1), m))},
 					{"Alias", r.Alias("m", m)},
 				}
 				for _, tc := range cases {
@@ -118,8 +118,8 @@ func TestRegistryDefinition(t *testing.T) {
 					{"nil factor", errOfUnit(r.Define("x", "x", nil, m))},
 					{"zero factor", errOfUnit(r.Define("x", "x", new(big.Rat), m))},
 					{"empty derived symbol", errOfUnit(r.Define("x", "", big.NewRat(2, 1), m))},
-					{"nil affine factor", errOfUnit(r.DefineAffine("x", "x", nil, ratOne, m))},
-					{"zero affine factor", errOfUnit(r.DefineAffine("x", "x", new(big.Rat), ratOne, m))},
+					{"nil affine factor", errOfUnit(r.DefineAffine("x", "x", nil, big.NewRat(1, 1), m))},
+					{"zero affine factor", errOfUnit(r.DefineAffine("x", "x", new(big.Rat), big.NewRat(1, 1), m))},
 					{"empty alias", r.Alias("", m)},
 				}
 				for _, tc := range cases {
@@ -137,14 +137,14 @@ func TestRegistryDefinition(t *testing.T) {
 				if err != nil {
 					t.Fatalf("DefineBase: %v", err)
 				}
-				degC, err := r.DefineAffine("degree Celsius", "°C", ratOne, rat("5463/20"), k)
+				degC, err := r.DefineAffine("degree Celsius", "°C", big.NewRat(1, 1), rat("5463/20"), k)
 				if err != nil {
 					t.Fatalf("DefineAffine: %v", err)
 				}
 				if _, err := r.Define("nonsense", "n", big.NewRat(2, 1), degC); !errors.Is(err, ErrAffineUnit) {
 					t.Errorf("Define on an affine base = %v, want ErrAffineUnit", err)
 				}
-				if _, err := r.DefineAffine("nonsense", "n", ratOne, ratOne, degC); !errors.Is(err, ErrAffineUnit) {
+				if _, err := r.DefineAffine("nonsense", "n", big.NewRat(1, 1), big.NewRat(1, 1), degC); !errors.Is(err, ErrAffineUnit) {
 					t.Errorf("DefineAffine on an affine base = %v, want ErrAffineUnit", err)
 				}
 			})
@@ -192,7 +192,7 @@ func TestRegistryLookup(t *testing.T) {
 				}
 				for _, tc := range tests {
 					t.Run(tc.in, func(t *testing.T) {
-						got, ok := testSI.Unit(tc.in)
+						got, ok := SI().Unit(tc.in)
 						if ok != tc.ok {
 							t.Fatalf("ok = %v, want %v", ok, tc.ok)
 						}
@@ -209,7 +209,7 @@ func TestRegistryLookup(t *testing.T) {
 						t.Error("MustUnit did not panic")
 					}
 				}()
-				_ = testSI.MustUnit("definitely-not-a-unit")
+				_ = SI().MustUnit("definitely-not-a-unit")
 			})
 
 			t.Run("Then MustParseUnit and MustParse panic on bad input", func(t *testing.T) {
@@ -217,8 +217,8 @@ func TestRegistryLookup(t *testing.T) {
 					name string
 					run  func()
 				}{
-					{"MustParseUnit", func() { _ = testSI.MustParseUnit("m/") }},
-					{"MustParse", func() { _ = testSI.MustParse("not a quantity") }},
+					{"MustParseUnit", func() { _ = SI().MustParseUnit("m/") }},
+					{"MustParse", func() { _ = SI().MustParse("not a quantity") }},
 				} {
 					t.Run(tc.name, func(t *testing.T) {
 						defer func() {
@@ -234,7 +234,7 @@ func TestRegistryLookup(t *testing.T) {
 
 		t.Run("When Units is listed", func(t *testing.T) {
 			t.Run("Then the order is sorted by symbol and deterministic", func(t *testing.T) {
-				first := testSI.Units()
+				first := SI().Units()
 				if len(first) == 0 {
 					t.Fatal("Units() is empty")
 				}
@@ -242,11 +242,11 @@ func TestRegistryLookup(t *testing.T) {
 				for i, u := range first {
 					syms[i] = u.Symbol()
 				}
-				if !sort.StringsAreSorted(syms) {
+				if !slices.IsSorted(syms) {
 					t.Errorf("Units() is not sorted: %v", syms)
 				}
-				for i := 0; i < 20; i++ {
-					again := testSI.Units()
+				for range 20 {
+					again := SI().Units()
 					if len(again) != len(first) {
 						t.Fatalf("length changed: %d vs %d", len(again), len(first))
 					}
@@ -259,7 +259,7 @@ func TestRegistryLookup(t *testing.T) {
 			})
 
 			t.Run("Then aliases are excluded", func(t *testing.T) {
-				for _, u := range testSI.Units() {
+				for _, u := range SI().Units() {
 					if u.Symbol() == "metre" || u.Symbol() == "meter" {
 						t.Error("an alias appears in Units()")
 					}
@@ -300,18 +300,14 @@ func TestRegistryConcurrency(t *testing.T) {
 				var wg sync.WaitGroup
 				const n = 16
 				errs := make([]error, n)
-				for i := 0; i < n; i++ {
-					wg.Add(1)
-					go func(i int) {
-						defer wg.Done()
+				for i := range n {
+					wg.Go(func() {
 						_, errs[i] = r.DefineBase("racy", "racy", Length)
-					}(i)
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					})
+					wg.Go(func() {
 						_, _ = r.ParseUnit("kg·m/s^2")
 						_ = r.Units()
-					}()
+					})
 				}
 				wg.Wait()
 				successes := 0

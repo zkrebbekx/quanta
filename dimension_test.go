@@ -174,7 +174,7 @@ func TestDimensionString(t *testing.T) {
 			t.Run("Then the rendering is deterministic across repeated calls", func(t *testing.T) {
 				d := Mass.Mul(Length.Pow(2)).Div(Time.Pow(3)).Div(Current)
 				first := d.String()
-				for i := 0; i < 100; i++ {
+				for i := range 100 {
 					if got := d.String(); got != first {
 						t.Fatalf("call %d gave %q, want %q", i, got, first)
 					}
@@ -192,8 +192,13 @@ func TestSuperscript(t *testing.T) {
 					n    int
 					want string
 				}{
-					{0, "⁰"}, {1, "¹"}, {5, "⁵"}, {10, "¹⁰"},
-					{-1, "⁻¹"}, {-42, "⁻⁴²"}, {1234567890, "¹²³⁴⁵⁶⁷⁸⁹⁰"},
+					{0, "⁰"},
+					{1, "¹"},
+					{5, "⁵"},
+					{10, "¹⁰"},
+					{-1, "⁻¹"},
+					{-42, "⁻⁴²"},
+					{1234567890, "¹²³⁴⁵⁶⁷⁸⁹⁰"},
 				}
 				for _, tc := range tests {
 					if got := superscript(tc.n); got != tc.want {
